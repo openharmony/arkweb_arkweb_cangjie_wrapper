@@ -17,6 +17,7 @@
 
 package ohos.web.webview
 
+import ohos.array_buffer.ArrayBuffer
 import ohos.hilog.HilogChannel
 import ohos.multimedia.image.PixelMap
 import ohos.labels.{APILevel, Hide}
@@ -285,17 +286,6 @@ public class HistoryItem {
     }
 }
 
-/**
- * Placeholder for the ArrayBuffer type, which is referenced by the ScriptValueType API but is not
- * yet officially defined in the Cangjie SDK base layer.
- *
- * NOTE: This is a temporary shim for compilation. Once ArrayBuffer is officially provided by the
- * SDK, this local definition must be removed, and the ArrayBufferValue branch of runJavaScriptExt
- * must be implemented with real byte conversion. The ToString and Equatable implementations only
- * exist to satisfy the @Derive requirements of ScriptValueType.
- */
-public type ArrayBuffer = Array<Byte>
-
 class WebCustomSchemeImpl {
     var schemeName_: String
     var isSupportCORS_: Bool
@@ -485,7 +475,6 @@ public class WebStorage {
  * Defines the script type of the **runJavaScriptExt** API. The JavaScript script to be executed can be passed as a
  * string or as a byte array.
  */
-@Derive[ToString, Equatable]
 @!APILevel[
     since: "26.1.0",
     syscap: "SystemCapability.Web.Webview.Core"
@@ -509,6 +498,88 @@ public enum ScriptValueType {
     ]
     ArrayBufferValue(ArrayBuffer)
     | ...
+}
+
+func arrayBufferEquals(left: ArrayBuffer, right: ArrayBuffer): Bool {
+    let leftData = left.getRawData()
+    let rightData = right.getRawData()
+    if (leftData.size != rightData.size) {
+        return false
+    }
+    var i: Int64 = 0
+    while (i < leftData.size) {
+        if (leftData[i] != rightData[i]) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+func arrayBufferToString(value: ArrayBuffer): String {
+    let data = value.getRawData()
+    let builder = StringBuilder()
+    builder.append("[")
+    var i: Int64 = 0
+    while (i < data.size) {
+        if (i > 0) {
+            builder.append(", ")
+        }
+        builder.append(data[i].toString())
+        i += 1
+    }
+    builder.append("]")
+    builder.toString()
+}
+
+extend ScriptValueType <: ToString {
+    /**
+     * Converts the ScriptValueType to its string representation.
+     * @returns { String } A string representation of the ScriptValueType.
+     */
+    @!APILevel[
+        since: "26.1.0",
+        syscap: "SystemCapability.Web.Webview.Core"
+    ]
+    public func toString(): String {
+        match (this) {
+            case StringValue(value) => "ScriptValueType.StringValue(${value})"
+            case ArrayBufferValue(value) => "ScriptValueType.ArrayBufferValue(${arrayBufferToString(value)})"
+            case _ => "invalid value"
+        }
+    }
+}
+
+extend ScriptValueType <: Equatable<ScriptValueType> {
+    /**
+     * Compares this ScriptValueType with another for equality.
+     * @param { ScriptValueType } other - The ScriptValueType to compare with.
+     * @returns { Bool } True if both values are equal, false otherwise.
+     */
+    @!APILevel[
+        since: "26.1.0",
+        syscap: "SystemCapability.Web.Webview.Core"
+    ]
+    public operator func ==(other: ScriptValueType): Bool {
+        match ((this, other)) {
+            case (StringValue(left), StringValue(right)) => left == right
+            case (ArrayBufferValue(left), ArrayBufferValue(right)) => arrayBufferEquals(left, right)
+            case _ => false
+        }
+    }
+
+    /**
+     * Compares this ScriptValueType with another for inequality.
+     * @param { ScriptValueType } other - The ScriptValueType to compare with.
+     * @returns { Bool } True if both values are not equal, false otherwise.
+     */
+    @!APILevel[
+        since: "26.1.0",
+        syscap: "SystemCapability.Web.Webview.Core"
+    ]
+    public operator func !=(other: ScriptValueType): Bool {
+        !(this == other)
+    }
 }
 
 class JsMessageExtImpl <: RemoteDataLite {
