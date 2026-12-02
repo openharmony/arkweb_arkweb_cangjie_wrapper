@@ -58,6 +58,8 @@ foreign {
 
     func FfiOHOSWebviewCtlRunJavaScriptExt(id: Int64, cScript: CString, funcId: Int64): Int32
 
+    func FfiOHOSWebviewCtlRunJavaScriptExtArr(id: Int64, cScript: CArrUI8, funcId: Int64): Int32
+
     func FfiOHOSWebviewCtlRegisterJavaScriptProxy(id: Int64, cFuncIds: CArrI64, cName: CString, cMethodList: CArrString): Int32
 
     func FfiOHOSWebviewCtlGetUrl(id: Int64): RetDataCString
