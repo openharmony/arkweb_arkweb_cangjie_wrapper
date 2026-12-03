@@ -19,9 +19,10 @@ package ohos.web.webview
 
 import ohos.base.ResourceStr
 import ohos.labels.APILevel
-import ohos.ffi.{RemoteDataLite, RetDataCString, RetDataI64, CArrString, CArrI64, releaseFFIData,
+import ohos.ffi.{RemoteDataLite, RetDataCString, RetDataI64, CArrString, CArrI64, CArrUI8, releaseFFIData,
     Callback1Param, toArrayCString, freeArrCString}
 import ohos.business_exception.{BusinessException, AsyncCallback}
+import ohos.array_buffer.ArrayBuffer
 import std.collection.HashSet
 import ohos.arkui.component.util.transResourceMediaToString
 
@@ -1241,28 +1242,48 @@ public class WebviewController <: RemoteDataLite {
         throwexception: true
     ]
     public func runJavaScriptExt(script: ScriptValueType, callback: AsyncCallback<JsMessageExt>): Unit {
-        unsafe {
-            match (script) {
-                case StringValue(s) =>
-                    let cScript = LibC.mallocCString(s)
-                    let wrapper = {
-                        value: RetDataI64 => if (value.code == 0) {
-                            callback(None, JsMessageExt(value.data))
-                        } else {
-                            callback(BusinessException(value.code, getErrorMsg(value.code)), None)
-                        }
-                    }
-                    let lambdaData = Callback1Param<RetDataI64, Unit>(wrapper)
-                    let errCode = FfiOHOSWebviewCtlRunJavaScriptExt(getID(), cScript, lambdaData.getID())
-                    LibC.free(cScript)
-                    throwIfNotSuccess(errCode, "WebviewController", "runJavaScriptExt")
-                case ArrayBufferValue(_) =>
-                    WEBVIEW_LOG.error(
-                        "WebviewController runJavaScriptExt failed: the ArrayBuffer script is not supported yet.")
-                case _ =>
-                    WEBVIEW_LOG.error(
-                        "WebviewController runJavaScriptExt failed: unsupported type.")
+        match (script) {
+            case StringValue(s) =>
+                runScriptExtViaCString(s, callback)
+            case ArrayBufferValue(buffer) =>
+                runScriptExtViaBytes(buffer, callback)
+            case _ =>
+                WEBVIEW_LOG.error(
+                    "WebviewController runJavaScriptExt failed: unsupported type.")
+        }
+    }
+
+    private func runScriptExtCallbackData(callback: AsyncCallback<JsMessageExt>): Callback1Param<RetDataI64, Unit> {
+        let wrapper = {
+            value: RetDataI64 => if (value.code == 0) {
+                callback(None, JsMessageExt(value.data))
+            } else {
+                callback(BusinessException(value.code, getErrorMsg(value.code)), None)
             }
+        }
+        Callback1Param<RetDataI64, Unit>(wrapper)
+    }
+
+    private func runScriptExtViaCString(script: String, callback: AsyncCallback<JsMessageExt>): Unit {
+        unsafe {
+            let cScript = LibC.mallocCString(script)
+            let lambdaData = runScriptExtCallbackData(callback)
+            let errCode = FfiOHOSWebviewCtlRunJavaScriptExt(getID(), cScript, lambdaData.getID())
+            LibC.free(cScript)
+            throwIfNotSuccess(errCode, "WebviewController", "runJavaScriptExt")
+        }
+    }
+
+    private func runScriptExtViaBytes(buffer: ArrayBuffer, callback: AsyncCallback<JsMessageExt>): Unit {
+        unsafe {
+            // The native byte-array entry is the napi ParseArrayBuffer
+            // analogue: bytes pass through as-is, and the pin only needs to
+            // span the native side's synchronous (head, size) copy.
+            let raw = acquireArrayRawData(buffer.getRawData())
+            let lambdaData = runScriptExtCallbackData(callback)
+            let errCode = FfiOHOSWebviewCtlRunJavaScriptExtArr(getID(), CArrUI8(raw.pointer, buffer.byteLength), lambdaData.getID())
+            releaseArrayRawData(raw)
+            throwIfNotSuccess(errCode, "WebviewController", "runJavaScriptExt")
         }
     }
 }
