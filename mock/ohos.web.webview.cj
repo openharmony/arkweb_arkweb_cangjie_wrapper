@@ -15,6 +15,7 @@
 
 package ohos.web.webview
 
+import ohos.array_buffer.ArrayBuffer
 import ohos.base.ResourceStr
 import ohos.business_exception.AsyncCallback
 import ohos.callback_invoke.Callback
@@ -359,16 +360,6 @@ public class HistoryItem {
         this.title = String()
     }
 }
-
-/**
- * Placeholder for the ArrayBuffer type, which is referenced by the ScriptValueType API but is not
- * yet officially defined in the Cangjie SDK base layer.
- *
- * NOTE: This is a temporary shim for compilation. Once ArrayBuffer is officially provided by the
- * SDK, this local definition must be removed. The ToString and Equatable implementations only
- * exist to keep this placeholder consistent with the real implementation.
- */
-public type ArrayBuffer = Array<Byte>
 
 @!APILevel[
     since: "26.1.0",
