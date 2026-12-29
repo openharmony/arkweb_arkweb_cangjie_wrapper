@@ -20,10 +20,11 @@ package ohos.web.webview
 import ohos.base.ResourceStr
 import ohos.labels.APILevel
 import ohos.ffi.{RemoteDataLite, RetDataCString, RetDataI64, CArrString, CArrI64, CArrUI8, releaseFFIData,
-    Callback1Param, toArrayCString, freeArrCString}
+    BaseCallBack, Callback1Param, toArrayCString, freeArrCString}
 import ohos.business_exception.{BusinessException, AsyncCallback}
 import ohos.array_buffer.ArrayBuffer
 import std.collection.HashSet
+import std.sync.Mutex
 import ohos.arkui.component.util.transResourceMediaToString
 
 /**
@@ -41,14 +42,18 @@ public class WebviewController <: RemoteDataLite {
     static var webTagId: Int32 = 0
     static let WEB_TAG_SET: HashSet<String> = HashSet<String>()
 
+    private static let webTagMutex = Mutex()
+
     static func generateWebTag(): String {
-        var webTag = "arkweb:${webTagId}"
-        while (WEB_TAG_SET.contains(webTag)) {
-            webTagId++
-            webTag = "arkweb:${webTagId}"
+        synchronized(webTagMutex) {
+            var webTag = "arkweb:${webTagId}"
+            while (WEB_TAG_SET.contains(webTag)) {
+                webTagId++
+                webTag = "arkweb:${webTagId}"
+            }
+            WEB_TAG_SET.add(webTag)
+            return webTag
         }
-        WEB_TAG_SET.add(webTag)
-        webTag
     }
 
     /**
@@ -66,6 +71,22 @@ public class WebviewController <: RemoteDataLite {
 
     ~init() {
         releaseFFIData(myDataId)
+    }
+
+    private static func deliverStringResult(value: RetDataCString, callback: AsyncCallback<String>,
+        fallbackValue: String): Unit {
+        if (value.code != 0) {
+            unsafe { LibC.free(value.data) }
+            callback(BusinessException(value.code, getErrorMsg(value.code)), None)
+            return
+        }
+        let data = try {
+            getStringAndFree(value.data)
+        } catch (e: Exception) {
+            WEBVIEW_LOG.error("Failed to convert WebviewController callback result.")
+            fallbackValue
+        }
+        callback(None, data)
     }
 
     /**
@@ -247,15 +268,7 @@ public class WebviewController <: RemoteDataLite {
     public func runJavaScript(script: String, callback: AsyncCallback<String>): Unit {
         unsafe {
             let cScript = LibC.mallocCString(script)
-            let wrapper = {
-                value: RetDataCString => if (value.code == 0) {
-                    let data = value.data.toString()
-                    LibC.free(value.data)
-                    callback(None, data)
-                } else {
-                    callback(BusinessException(value.code, getErrorMsg(value.code)), None)
-                }
-            }
+            let wrapper = { value: RetDataCString => deliverStringResult(value, callback, "null") }
             let lambdaData = Callback1Param<RetDataCString, Unit>(wrapper)
             let errCode = FfiOHOSWebviewCtlRunJavaScript(getID(), cScript, lambdaData.getID())
             LibC.free(cScript)
@@ -311,19 +324,11 @@ public class WebviewController <: RemoteDataLite {
                 throw BusinessException(OUT_MEMEORY, getErrorMsg(OUT_MEMEORY))
             }
             for (i in 0..funcs.size) {
-                let wrapper = {
-                    value: CString =>
-                    let data = value.toString()
-                    LibC.free(value)
-                    let result = funcs[i](data)
-                    let resultCString = LibC.mallocCString(result)
-                    return resultCString
-                }
-                let lambdaData = Callback1Param<CString, CString>(wrapper)
+                let lambdaData = WebProxyCallback({ data => funcs[i](data) })
                 cFuncIdsPtr.write(i, lambdaData.getID())
             }
             let cFuncIds = CArrI64(cFuncIdsPtr, funcs.size)
-            let errCode = FfiOHOSWebviewCtlRegisterJavaScriptProxy(getID(), cFuncIds, cName, cMethodList)
+            let errCode = FfiOHOSWebviewCtlRegisterJavaScriptProxyChecked(getID(), cFuncIds, cName, cMethodList)
             LibC.free(cName)
             freeArrCString(cMethodList)
             LibC.free(cFuncIdsPtr)
@@ -688,15 +693,7 @@ public class WebviewController <: RemoteDataLite {
     public func storeWebArchive(baseName: String, autoName: Bool, callback: AsyncCallback<String>): Unit {
         unsafe {
             let cBaseName = LibC.mallocCString(baseName)
-            let wrapper = {
-                value: RetDataCString => if (value.code == 0) {
-                    let data = value.data.toString()
-                    LibC.free(value.data)
-                    callback(None, data)
-                } else {
-                    callback(BusinessException(value.code, getErrorMsg(value.code)), None)
-                }
-            }
+            let wrapper = { value: RetDataCString => deliverStringResult(value, callback, "") }
             let lambdaData = Callback1Param<RetDataCString, Unit>(wrapper)
             let errCode = FfiOHOSWebviewCtlStoreWebArchive(getID(), cBaseName, autoName, lambdaData.getID())
             LibC.free(cBaseName)
@@ -1284,6 +1281,32 @@ public class WebviewController <: RemoteDataLite {
             let errCode = FfiOHOSWebviewCtlRunJavaScriptExtArr(getID(), CArrUI8(raw.pointer, buffer.byteLength), lambdaData.getID())
             releaseArrayRawData(raw)
             throwIfNotSuccess(errCode, "WebviewController", "runJavaScriptExt")
+        }
+    }
+}
+
+// Mark the argument as consumed before invoking application code, even if it throws.
+private class WebProxyCallback <: BaseCallBack {
+    WebProxyCallback(let callback: (String) -> String) {
+        registerSelf()
+    }
+
+    protected func invoke(argc: Int32, argv: CPointer<CPointer<Unit>>, res: CPointer<Unit>): Unit {
+        if (argc != 1 || argv.isNull() || res.isNull()) {
+            return
+        }
+        unsafe {
+            let input = CPointer<CString>(argv.read()).read()
+            let output = CPointer<CString>(res)
+            output.write(CString(CPointer<UInt8>()))
+            let data: String
+            try {
+                data = getStringAndFree(input)
+            } catch (e: Exception) {
+                WEBVIEW_LOG.error("Failed to convert JavaScript proxy argument.")
+                return
+            }
+            output.write(LibC.mallocCString(callback(data)))
         }
     }
 }
