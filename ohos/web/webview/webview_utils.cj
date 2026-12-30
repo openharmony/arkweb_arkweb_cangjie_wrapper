@@ -82,7 +82,7 @@ func createWebviewControllerWithWebTag(webTag: ?String): Int64 {
     }
     unsafe {
         let cWebTag = LibC.mallocCString(webTagValue)
-        let id = FfiOHOSWebviewCtlConstructorWithWebTag(cWebTag)
+        let id = FfiOHOSWebviewCtlConstructorWithCheckedProxy(cWebTag)
         LibC.free(cWebTag)
         return id
     }

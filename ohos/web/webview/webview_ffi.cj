@@ -26,7 +26,7 @@ foreign {
     // WebviewController
     func FfiOHOSWebviewCtlConstructor(): Int64
 
-    func FfiOHOSWebviewCtlConstructorWithWebTag(webTag: CString): Int64
+    func FfiOHOSWebviewCtlConstructorWithCheckedProxy(webTag: CString): Int64
 
     func FfiOHOSWebviewOnce(`type`: CString, funcId: Int64): Int32
 
@@ -60,7 +60,7 @@ foreign {
 
     func FfiOHOSWebviewCtlRunJavaScriptExtArr(id: Int64, cScript: CArrUI8, funcId: Int64): Int32
 
-    func FfiOHOSWebviewCtlRegisterJavaScriptProxy(id: Int64, cFuncIds: CArrI64, cName: CString, cMethodList: CArrString): Int32
+    func FfiOHOSWebviewCtlRegisterJavaScriptProxyChecked(id: Int64, cFuncIds: CArrI64, cName: CString, cMethodList: CArrString): Int32
 
     func FfiOHOSWebviewCtlGetUrl(id: Int64): RetDataCString
 
